@@ -1010,12 +1010,12 @@ footer a { color:var(--verde-ch); text-decoration:none; }
           <h3 style="font-size:1rem;font-weight:900;color:var(--blu);margin-bottom:1.5rem;padding-bottom:0.8rem;border-bottom:2px solid var(--verde-pale)">➕ Nuova Edizione</h3>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:1rem;margin-bottom:1rem">
             <div><label style="font-size:0.75rem;font-weight:700;display:block;margin-bottom:0.3rem">Anno *</label><input id="g-anno" type="number" placeholder="es. 2024" style="width:100%;font-family:'Nunito',sans-serif;font-size:0.85rem;border:1.5px solid #e2e8f0;border-radius:8px;padding:0.65rem 0.9rem;box-sizing:border-box;outline:none"></div>
-            <div><label style="font-size:0.75rem;font-weight:700;display:block;margin-bottom:0.3rem">Numero</label><input id="g-numero" type="text" placeholder="es. N.1" style="width:100%;font-family:'Nunito',sans-serif;font-size:0.85rem;border:1.5px solid #e2e8f0;border-radius:8px;padding:0.65rem 0.9rem;box-sizing:border-box;outline:none"></div>
+            <div><label style="font-size:0.75rem;font-weight:700;display:block;margin-bottom:0.3rem">Numero</label><input id="g-numero" type="text" placeholder="es. 3" style="width:100%;font-family:'Nunito',sans-serif;font-size:0.85rem;border:1.5px solid #e2e8f0;border-radius:8px;padding:0.65rem 0.9rem;box-sizing:border-box;outline:none"></div>
             <div><label style="font-size:0.75rem;font-weight:700;display:block;margin-bottom:0.3rem">Mese</label><input id="g-mese" type="text" placeholder="es. Marzo" style="width:100%;font-family:'Nunito',sans-serif;font-size:0.85rem;border:1.5px solid #e2e8f0;border-radius:8px;padding:0.65rem 0.9rem;box-sizing:border-box;outline:none"></div>
           </div>
-          <div style="margin-bottom:1rem"><label style="font-size:0.75rem;font-weight:700;display:block;margin-bottom:0.3rem">URL PDF *</label><input id="g-url" type="text" placeholder="https://..." style="width:100%;font-family:'Nunito',sans-serif;font-size:0.85rem;border:1.5px solid #e2e8f0;border-radius:8px;padding:0.65rem 0.9rem;box-sizing:border-box;outline:none"></div>
+          <div style="margin-bottom:1rem"><label style="font-size:0.75rem;font-weight:700;display:block;margin-bottom:0.3rem">PDF del giornale * (max 50 MB)</label><input id="g-pdf" type="file" accept="application/pdf" style="width:100%;font-family:'Nunito',sans-serif;font-size:0.83rem;border:1.5px solid #e2e8f0;border-radius:8px;padding:0.55rem 0.9rem;box-sizing:border-box;background:var(--crema)"></div>
           <div style="display:flex;align-items:center;gap:1rem">
-            <button onclick="salvaGiornale()" style="background:var(--verde);color:white;border:none;cursor:pointer;font-family:'Nunito',sans-serif;font-size:0.85rem;font-weight:800;padding:0.7rem 1.6rem;border-radius:8px">Aggiungi</button>
+            <button id="g-btn" onclick="salvaGiornale()" style="background:var(--verde);color:white;border:none;cursor:pointer;font-family:'Nunito',sans-serif;font-size:0.85rem;font-weight:800;padding:0.7rem 1.6rem;border-radius:8px">Aggiungi</button>
             <span id="g-feedback" style="font-size:0.82rem;font-weight:700;display:none"></span>
           </div>
         </div>
@@ -1823,21 +1823,33 @@ function filtraGiornale() {
 
 async function salvaGiornale() {
   const anno = parseInt(document.getElementById('g-anno').value);
-  const numero = document.getElementById('g-numero').value.trim();
-  const mese = document.getElementById('g-mese').value.trim().toUpperCase();
-  const nomefile = document.getElementById('g-nomefile').value.trim();
+  const numero = document.getElementById('g-numero').value.trim().replace(/^n\s*[.°]?\s*/i, '');
+  const meseTxt = document.getElementById('g-mese').value.trim();
+  const mese = meseTxt.charAt(0).toUpperCase() + meseTxt.slice(1).toLowerCase();
+  const file = document.getElementById('g-pdf').files[0];
   const fb = document.getElementById('g-feedback');
-  if (!anno || !nomefile) { fb.textContent = '⚠️ Anno e nome file obbligatori'; fb.style.color='#b45309'; fb.style.display='inline'; return; }
+  const btn = document.getElementById('g-btn');
+  const avviso = (testo, colore) => { fb.textContent = testo; fb.style.color = colore; fb.style.display = 'inline'; };
+  if (!anno || !file) { avviso('⚠️ Anno e PDF obbligatori', '#b45309'); return; }
+  if (!/\.pdf$/i.test(file.name)) { avviso('⚠️ Il file deve essere un PDF', '#b45309'); return; }
+  if (file.size > 50 * 1024 * 1024) { avviso('⚠️ PDF troppo grande (max 50 MB)', '#b45309'); return; }
+  btn.disabled = true;
+  avviso('⏳ Caricamento in corso, non chiudere la pagina...', 'var(--testo-ch)');
   try {
-    await supaFetch('giornale', { method:'POST', body: JSON.stringify({ anno, numero, mese, url_pdf: nomefile }) });
-    fb.textContent = '✅ Aggiunta!'; fb.style.color='var(--verde)'; fb.style.display='inline';
-    document.getElementById('g-anno').value = '';
-    document.getElementById('g-numero').value = '';
-    document.getElementById('g-mese').value = '';
-    document.getElementById('g-nomefile').value = '';
-    setTimeout(() => fb.style.display='none', 3000);
+    const nomeFile = 'alpin-munfrin_' + anno + '_' + Date.now() + '.pdf';
+    const res = await fetch(SUPA_URL + '/storage/v1/object/giornale/' + nomeFile, {
+      method: 'POST',
+      headers: { 'apikey': SUPA_KEY, 'Authorization': 'Bearer ' + SUPA_KEY, 'Content-Type': 'application/pdf' },
+      body: file
+    });
+    if (!res.ok) throw new Error('Caricamento PDF fallito: ' + await res.text());
+    await supaFetch('giornale', { method: 'POST', body: JSON.stringify({ anno, numero: numero || null, mese: mese || null, url_pdf: GITHUB_BASE + nomeFile }) });
+    avviso('✅ Pubblicato!', 'var(--verde)');
+    ['g-anno', 'g-numero', 'g-mese', 'g-pdf'].forEach(id => { document.getElementById(id).value = ''; });
+    setTimeout(() => fb.style.display = 'none', 3000);
     caricaListaGiornale();
-  } catch(e) { fb.textContent = '❌ Errore: ' + e.message; fb.style.color='#991b1b'; fb.style.display='inline'; }
+  } catch(e) { avviso('❌ Errore: ' + e.message, '#991b1b'); }
+  finally { btn.disabled = false; }
 }
 
 async function caricaListaGiornale() {
